@@ -23,6 +23,6 @@ CREATE TABLE IF NOT EXISTS question_scores (
     question_num VARCHAR(10) NOT NULL,
     score INT NOT NULL,
     max_score INT NOT NULL,
-    feedback VARCHAR(255) NOT NULL,
+    feedback TEXT NOT NULL,
     FOREIGN KEY (evaluation_id) REFERENCES evaluations(id) ON DELETE CASCADE
 );

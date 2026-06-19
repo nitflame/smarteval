@@ -26,6 +26,9 @@
 
     <!-- Header -->
     <header class="header">
+        <div class="settings-trigger" onclick="openSettings()" title="API Key Settings">
+            <i class="ph ph-gear-six"></i>
+        </div>
         <div class="logo">
             <i class="ph-fill ph-exam"></i>
             SmartEval <span>System</span>
@@ -96,10 +99,44 @@
                     </div>
                 </div>
 
-                <div class="form-group">
+                <!-- Evaluation Mode Selection -->
+                <div class="mode-selector">
+                    <button type="button" class="mode-btn active" id="modeRule" onclick="setMode('rule')">
+                        <i class="ph ph-textbox"></i> Rule-based (Keyword)
+                    </button>
+                    <button type="button" class="mode-btn" id="modeRag" onclick="setMode('rag')">
+                        <i class="ph ph-file-pdf"></i> AI-powered (RAG)
+                    </button>
+                </div>
+
+                <!-- Textarea for Rule-based evaluation -->
+                <div class="form-group" id="ruleInputContainer">
                     <label for="studentScript">Answer Script</label>
                     <textarea id="studentScript" rows="8"
                         placeholder="Q1: Write your answer here...&#10;Q2: Another answer...&#10;Q3: And so on..." required></textarea>
+                </div>
+
+                <!-- File uploads for RAG evaluation -->
+                <div id="ragInputContainer" style="display: none;">
+                    <div class="form-group">
+                        <label>Student Answer Script (PDF)</label>
+                        <div class="drop-zone" id="studentDropZone" onclick="document.getElementById('studentFile').click()">
+                            <i class="ph ph-cloud-arrow-up"></i>
+                            <p class="drop-text" id="studentDropText">Drag & drop student script PDF or <span>Browse</span></p>
+                            <p class="file-info" id="studentFileInfo"></p>
+                            <input type="file" id="studentFile" accept=".pdf" style="display: none;">
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Reference Material / Answer Key (PDF)</label>
+                        <div class="drop-zone" id="referenceDropZone" onclick="document.getElementById('referenceFile').click()">
+                            <i class="ph ph-books"></i>
+                            <p class="drop-text" id="referenceDropText">Drag & drop reference PDF or <span>Browse</span></p>
+                            <p class="file-info" id="referenceFileInfo"></p>
+                            <input type="file" id="referenceFile" accept=".pdf" style="display: none;">
+                        </div>
+                    </div>
                 </div>
 
                 <button type="submit" id="evaluateBtn">
@@ -303,6 +340,43 @@
         </div>
     </section>
 
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-overlay" id="settingsModal">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h3><i class="ph ph-gear-six"></i> API Settings</h3>
+            <button class="modal-close" onclick="closeSettings()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label for="geminiApiKey" style="display: block; margin-bottom: 8px;">Gemini API Key</label>
+                <div class="api-input-wrapper" style="position: relative; display: flex; align-items: center;">
+                    <input type="password" id="geminiApiKey" placeholder="Enter your gemini-1.5-flash API key..." style="width: 100%; padding-right: 40px; background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border); border-radius: 10px; padding: 12px 40px 12px 16px; color: var(--text-primary); font-family: inherit; font-size: 0.88rem; outline: none; transition: border-color 0.3s;">
+                    <button type="button" class="toggle-password" onclick="toggleApiKeyVisibility()" style="position: absolute; right: 12px; background: none; border: none; color: var(--text-secondary); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0;">
+                        <i class="ph ph-eye" id="eyeIcon" style="font-size: 1.2rem;"></i>
+                    </button>
+                </div>
+                <p class="help-text" style="font-size: 0.76rem; color: var(--text-muted); margin-top: 8px; line-height: 1.4;">Your API key is saved locally in your browser (localStorage) and never shared elsewhere.</p>
+            </div>
+            <button class="save-settings-btn" onclick="saveSettings()" style="width: 100%; background: var(--gradient-1); border: none; color: white; padding: 12px; border-radius: 10px; font-weight: 600; cursor: pointer; transition: all 0.3s; margin-top: 8px;">Save Configuration</button>
+        </div>
+    </div>
+</div>
+
+<!-- Step Loading Overlay -->
+<div class="loading-overlay" id="loadingOverlay">
+    <div class="loading-card">
+        <div class="spinner-large"></div>
+        <h3 id="loadingTitle">Evaluating Answers</h3>
+        <ul class="loading-steps">
+            <li class="loading-step" id="stepUpload"><i class="ph ph-circle"></i> Uploading PDF files</li>
+            <li class="loading-step" id="stepExtract"><i class="ph ph-circle-notch ph-spin" style="color: var(--accent);"></i> Running RAG extraction</li>
+            <li class="loading-step" id="stepGrade"><i class="ph ph-circle"></i> Scoring with Gemini AI</li>
+            <li class="loading-step" id="stepDb"><i class="ph ph-circle"></i> Saving to database</li>
+        </ul>
+    </div>
 </div>
 
 <!-- Toast -->

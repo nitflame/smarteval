@@ -3,9 +3,16 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.ServletException;
 import javax.servlet.annotation.WebServlet;
+import javax.servlet.annotation.MultipartConfig;
+import javax.servlet.http.Part;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.InputStream;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -16,6 +23,11 @@ import org.json.JSONObject;
 import org.json.JSONArray;
 
 @WebServlet("/evaluate")
+@MultipartConfig(
+    fileSizeThreshold = 1024 * 1024 * 2, // 2MB
+    maxFileSize = 1024 * 1024 * 15,      // 15MB
+    maxRequestSize = 1024 * 1024 * 50    // 50MB
+)
 public class EvaluateServlet extends HttpServlet {
     private static final String DB_URL = "jdbc:mysql://localhost:3306/smarteval?useSSL=false&allowPublicKeyRetrieval=true";
     private static final String DB_USER = "root";
@@ -32,49 +44,165 @@ public class EvaluateServlet extends HttpServlet {
 
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
-        BufferedReader reader = request.getReader();
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = reader.readLine()) != null) {
-            sb.append(line);
-        }
+        String contentType = request.getContentType();
         
-        JSONObject json = new JSONObject(sb.toString());
-        String name = json.getString("name");
-        String roll = json.getString("roll");
-        String className = json.getString("className");
-        String subject = json.getString("subject");
-        String script = json.getString("script");
+        String name = "";
+        String roll = "";
+        String className = "";
+        String subject = "";
         
-        // Split script on question patterns (e.g. Q1:, Q2:, etc.)
-        String[] questions = script.split("(?i)Q\\d+\\s*:");
-        JSONArray questionsArray = new JSONArray();
         int totalMarks = 0;
-        int qCount = 0;
-        int maxScore = 10;
-        
-        // Index starts at 1 because splitting "Q1: text" on "Q1:" leaves an empty string at index 0
-        for (int i = 1; i < questions.length; i++) {
-            String questionText = questions[i].trim();
-            qCount++;
-            int score = evaluateAnswer(questionText);
-            
-            JSONObject qJson = new JSONObject();
-            qJson.put("qNum", String.valueOf(qCount));
-            qJson.put("score", score);
-            qJson.put("max", maxScore);
-            qJson.put("feedback", generateFeedback(score, maxScore));
-            questionsArray.put(qJson);
-            totalMarks += score;
-        }
-        
-        int totalPossible = qCount * maxScore;
+        int totalPossible = 0;
         double percentage = 0.0;
-        if (totalPossible > 0) {
-            percentage = ((double) totalMarks * 100.0) / (double) totalPossible;
+        JSONArray questionsArray = new JSONArray();
+
+        // ─── Mode 1: AI-Powered RAG (Multipart Form Data) ───
+        if (contentType != null && contentType.toLowerCase().contains("multipart/form-data")) {
+            name = request.getParameter("name");
+            roll = request.getParameter("roll");
+            className = request.getParameter("className");
+            subject = request.getParameter("subject");
+            
+            // Extract API key from headers
+            String apiKey = request.getHeader("X-Gemini-API-Key");
+            if (apiKey == null || apiKey.trim().isEmpty()) {
+                apiKey = System.getenv("GEMINI_API_KEY");
+            }
+            if (apiKey == null || apiKey.trim().isEmpty()) {
+                sendErrorResponse(response, "Gemini API Key is missing. Please configure your key in the header Settings.");
+                return;
+            }
+
+            Part studentPart = request.getPart("studentFile");
+            Part referencePart = request.getPart("referenceFile");
+
+            if (studentPart == null || studentPart.getSize() == 0 || referencePart == null || referencePart.getSize() == 0) {
+                sendErrorResponse(response, "Both the Student PDF script and Reference PDF keys are required.");
+                return;
+            }
+
+            // Create temporary files
+            String tempDir = System.getProperty("java.io.tmpdir");
+            File tempStudentFile = File.createTempFile("student_", ".pdf", new File(tempDir));
+            File tempRefFile = File.createTempFile("reference_", ".pdf", new File(tempDir));
+
+            try {
+                // Save uploaded files to temp
+                try (InputStream input = studentPart.getInputStream()) {
+                    Files.copy(input, tempStudentFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+                try (InputStream input = referencePart.getInputStream()) {
+                    Files.copy(input, tempRefFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+
+                // Execute python script
+                ProcessBuilder pb = new ProcessBuilder(
+                    "python", 
+                    "C:\\projects\\smarteval\\evaluate.py",
+                    "--student", tempStudentFile.getAbsolutePath(),
+                    "--reference", tempRefFile.getAbsolutePath(),
+                    "--api-key", apiKey
+                );
+                
+                pb.redirectErrorStream(true);
+                Process process = pb.start();
+
+                // Read output
+                BufferedReader processReader = new BufferedReader(new InputStreamReader(process.getInputStream(), "UTF-8"));
+                StringBuilder output = new StringBuilder();
+                String line;
+                while ((line = processReader.readLine()) != null) {
+                    output.append(line);
+                }
+                
+                process.waitFor();
+                
+                String outputStr = output.toString().trim();
+                
+                // Parse python output
+                if (outputStr.startsWith("{")) {
+                    JSONObject evaluationJson = new JSONObject(outputStr);
+                    
+                    if (evaluationJson.has("error")) {
+                        sendErrorResponse(response, evaluationJson.getString("error"));
+                        return;
+                    }
+                    
+                    totalMarks = evaluationJson.getInt("marks");
+                    totalPossible = evaluationJson.getInt("total");
+                    percentage = evaluationJson.getDouble("percentage");
+                    
+                    JSONArray pyQuestions = evaluationJson.getJSONArray("questions");
+                    for (int i = 0; i < pyQuestions.length(); i++) {
+                        JSONObject pyQ = pyQuestions.getJSONObject(i);
+                        JSONObject qJson = new JSONObject();
+                        qJson.put("qNum", pyQ.getString("qNum"));
+                        qJson.put("score", pyQ.getInt("score"));
+                        qJson.put("max", pyQ.getInt("max"));
+                        
+                        // Encode context directly into the feedback field separated by double newline
+                        String feedbackText = pyQ.getString("feedback");
+                        String contextText = pyQ.getString("context");
+                        qJson.put("feedback", feedbackText + "\n\n[Context: " + contextText + "]");
+                        
+                        questionsArray.put(qJson);
+                    }
+                } else {
+                    sendErrorResponse(response, "Failed to run AI evaluation. Python script output: " + outputStr);
+                    return;
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+                sendErrorResponse(response, "Error during AI RAG execution: " + e.getMessage());
+                return;
+            } finally {
+                // Delete temp files
+                if (tempStudentFile.exists()) tempStudentFile.delete();
+                if (tempRefFile.exists()) tempRefFile.delete();
+            }
+        } 
+        // ─── Mode 2: Standard Rule-Based Evaluation (JSON Body) ───
+        else {
+            BufferedReader reader = request.getReader();
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line);
+            }
+            
+            JSONObject json = new JSONObject(sb.toString());
+            name = json.getString("name");
+            roll = json.getString("roll");
+            className = json.getString("className");
+            subject = json.getString("subject");
+            String script = json.getString("script");
+            
+            String[] questions = script.split("(?i)Q\\d+\\s*:");
+            int qCount = 0;
+            int maxScore = 10;
+            
+            for (int i = 1; i < questions.length; i++) {
+                String questionText = questions[i].trim();
+                qCount++;
+                int score = evaluateAnswer(questionText);
+                
+                JSONObject qJson = new JSONObject();
+                qJson.put("qNum", String.valueOf(qCount));
+                qJson.put("score", score);
+                qJson.put("max", maxScore);
+                qJson.put("feedback", generateFeedback(score, maxScore));
+                questionsArray.put(qJson);
+                totalMarks += score;
+            }
+            
+            totalPossible = qCount * maxScore;
+            if (totalPossible > 0) {
+                percentage = ((double) totalMarks * 100.0) / (double) totalPossible;
+            }
+            percentage = (double) Math.round(percentage * 100.0) / 100.0;
         }
-        percentage = (double) Math.round(percentage * 100.0) / 100.0;
-        
+
+        // ─── Common Database Insertion & Response ───
         int evalId = -1;
         try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASS)) {
             String insertEval = "INSERT INTO evaluations (student_name, roll_number, class_name, subject, total_marks, total_possible, percentage) VALUES (?, ?, ?, ?, ?, ?, ?)";
@@ -181,7 +309,6 @@ public class EvaluateServlet extends HttpServlet {
         String[] words = answer.split("\\s+");
         int wordCount = words.length;
         
-        // Word count based grading
         if (wordCount >= 50) {
             score += 4;
         } else if (wordCount >= 30) {
@@ -192,27 +319,20 @@ public class EvaluateServlet extends HttpServlet {
             score += 1;
         }
         
-        // Keyword checking
         String lowerAnswer = answer.toLowerCase();
-        
-        // Reasoning keywords
         if (lowerAnswer.contains("because") || lowerAnswer.contains("therefore") || lowerAnswer.contains("hence")) {
             score += 2;
         }
-        // Illustration keywords
         if (lowerAnswer.contains("example") || lowerAnswer.contains("for instance") || lowerAnswer.contains("such as")) {
             score += 2;
         }
-        // Definition keywords
         if (lowerAnswer.contains("definition") || lowerAnswer.contains("means") || lowerAnswer.contains("refers to")) {
             score += 1;
         }
-        // Significance keywords
         if (lowerAnswer.contains("important") || lowerAnswer.contains("significant") || lowerAnswer.contains("advantage")) {
             score += 1;
         }
         
-        // Cap the maximum score per question at 10
         return Math.min(score, 10);
     }
 
@@ -229,5 +349,14 @@ public class EvaluateServlet extends HttpServlet {
         } else {
             return "Insufficient. Answer needs significant improvement.";
         }
+    }
+
+    private void sendErrorResponse(HttpServletResponse response, String message) throws IOException {
+        response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+        response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
+        JSONObject json = new JSONObject();
+        json.put("error", message);
+        response.getWriter().write(json.toString());
     }
 }

@@ -313,16 +313,236 @@ function displayQuestions(questions) {
         div.className = 'question-card';
         div.style.animationDelay = `${index * 0.1}s`;
 
+        // Check if feedback contains context
+        let feedbackHTML = `<div class="q-feedback">${q.feedback}</div>`;
+        const contextIndex = q.feedback.indexOf("\n\n[Context: ");
+        
+        if (contextIndex !== -1) {
+            const feedbackText = q.feedback.substring(0, contextIndex);
+            let contextText = q.feedback.substring(contextIndex + 12);
+            if (contextText.endsWith("]")) {
+                contextText = contextText.substring(0, contextText.length - 1);
+            }
+            
+            feedbackHTML = `
+                <div class="q-feedback">${feedbackText}</div>
+                <button type="button" class="context-toggle" onclick="toggleContext(this)">
+                    <i class="ph ph-brackets-curly"></i> View Matched Textbook Reference
+                </button>
+                <div class="context-block">${contextText}</div>
+            `;
+        }
+
         div.innerHTML = `
             <div class="q-header">
-                <span class="q-num">${q.qNum}</span>
+                <span class="q-num">Question ${q.qNum}</span>
                 <span class="q-score ${tier}">${q.score} / ${q.max}</span>
             </div>
-            <div class="q-feedback">${q.feedback}</div>
+            ${feedbackHTML}
         `;
 
         container.appendChild(div);
     });
+}
+
+// Toggle Context Block visibility
+function toggleContext(btn) {
+    const block = btn.nextElementSibling;
+    const isVisible = block.style.display === 'block';
+    block.style.display = isVisible ? 'none' : 'block';
+    btn.innerHTML = isVisible 
+        ? '<i class="ph ph-brackets-curly"></i> View Matched Textbook Reference'
+        : '<i class="ph ph-x"></i> Hide Reference Context';
+}
+
+// ─── Mode Management ───
+window.evaluationMode = 'rule'; // default
+
+function setMode(mode) {
+    window.evaluationMode = mode;
+    
+    const modeRuleBtn = document.getElementById('modeRule');
+    const modeRagBtn = document.getElementById('modeRag');
+    const ruleInputContainer = document.getElementById('ruleInputContainer');
+    const ragInputContainer = document.getElementById('ragInputContainer');
+    
+    const studentScript = document.getElementById('studentScript');
+    const studentFile = document.getElementById('studentFile');
+    const referenceFile = document.getElementById('referenceFile');
+    
+    if (mode === 'rule') {
+        modeRuleBtn.classList.add('active');
+        modeRagBtn.classList.remove('active');
+        ruleInputContainer.style.display = 'block';
+        ragInputContainer.style.display = 'none';
+        
+        studentScript.setAttribute('required', 'required');
+        studentFile.removeAttribute('required');
+        referenceFile.removeAttribute('required');
+    } else {
+        modeRuleBtn.classList.remove('active');
+        modeRagBtn.classList.add('active');
+        ruleInputContainer.style.display = 'none';
+        ragInputContainer.style.display = 'block';
+        
+        studentScript.removeAttribute('required');
+        studentFile.setAttribute('required', 'required');
+        referenceFile.setAttribute('required', 'required');
+        
+        // Prompt for API key if missing
+        const apiKey = localStorage.getItem('gemini_api_key');
+        if (!apiKey) {
+            showToast('Gemini API Key is required for RAG evaluation. Please configure it in Settings.', 'error');
+            openSettings();
+        }
+    }
+}
+
+// ─── API Settings Modal ───
+function openSettings() {
+    const modal = document.getElementById('settingsModal');
+    const keyInput = document.getElementById('geminiApiKey');
+    keyInput.value = localStorage.getItem('gemini_api_key') || '';
+    modal.classList.add('show');
+}
+
+function closeSettings() {
+    document.getElementById('settingsModal').classList.remove('show');
+}
+
+function saveSettings() {
+    const apiKey = document.getElementById('geminiApiKey').value.trim();
+    if (apiKey === '') {
+        localStorage.removeItem('gemini_api_key');
+        showToast('API Key cleared', 'success');
+    } else {
+        localStorage.setItem('gemini_api_key', apiKey);
+        showToast('API Configuration saved successfully!', 'success');
+    }
+    closeSettings();
+}
+
+function toggleApiKeyVisibility() {
+    const input = document.getElementById('geminiApiKey');
+    const eye = document.getElementById('eyeIcon');
+    if (input.type === 'password') {
+        input.type = 'text';
+        eye.className = 'ph ph-eye-slash';
+    } else {
+        input.type = 'password';
+        eye.className = 'ph ph-eye';
+    }
+}
+
+// ─── Drag & Drop Event Setup ───
+function setupDragAndDrop() {
+    const setups = [
+        { zoneId: 'studentDropZone', inputId: 'studentFile', textId: 'studentDropText', infoId: 'studentFileInfo', defaultText: 'Drag & drop student script PDF or <span>Browse</span>' },
+        { zoneId: 'referenceDropZone', inputId: 'referenceFile', textId: 'referenceDropText', infoId: 'referenceFileInfo', defaultText: 'Drag & drop reference PDF or <span>Browse</span>' }
+    ];
+
+    setups.forEach(setup => {
+        const zone = document.getElementById(setup.zoneId);
+        const input = document.getElementById(setup.inputId);
+        const text = document.getElementById(setup.textId);
+        const info = document.getElementById(setup.infoId);
+
+        // Highlight drop zone on drag over
+        ['dragenter', 'dragover'].forEach(eventName => {
+            zone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                zone.classList.add('dragover');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            zone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                zone.classList.remove('dragover');
+            }, false);
+        });
+
+        // Handle dropped files
+        zone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if (files.length > 0 && files[0].type === 'application/pdf') {
+                input.files = files;
+                updateFileInfo(files[0], zone, text, info);
+            } else {
+                showToast('Please upload PDF files only.', 'error');
+            }
+        }, false);
+
+        // Handle browse file select
+        input.addEventListener('change', () => {
+            if (input.files.length > 0) {
+                updateFileInfo(input.files[0], zone, text, info);
+            }
+        });
+    });
+}
+
+function updateFileInfo(file, zone, textEl, infoEl) {
+    const sizeKB = Math.round(file.size / 1024);
+    const sizeStr = sizeKB > 1024 ? (sizeKB / 1024).toFixed(1) + ' MB' : sizeKB + ' KB';
+    
+    zone.style.borderColor = 'var(--success)';
+    zone.style.background = 'rgba(16, 185, 129, 0.03)';
+    
+    const icon = zone.querySelector('i');
+    icon.className = 'ph ph-check-circle';
+    icon.style.color = 'var(--success)';
+    
+    textEl.innerHTML = 'PDF Document Loaded';
+    infoEl.textContent = `${file.name} (${sizeStr})`;
+    infoEl.style.display = 'block';
+}
+
+// ─── Loading Overlay Transitions ───
+let loadingTimers = [];
+
+function showLoadingOverlay() {
+    // Reset steps
+    document.querySelectorAll('.loading-step').forEach(step => {
+        step.className = 'loading-step';
+        step.querySelector('i').className = 'ph ph-circle';
+    });
+    
+    document.getElementById('loadingOverlay').classList.add('show');
+    
+    // Step 1: Upload Active
+    setStepState('stepUpload', 'active');
+    
+    // Simulate steps on local execution times
+    loadingTimers.push(setTimeout(() => {
+        setStepState('stepUpload', 'completed');
+        setStepState('stepExtract', 'active');
+    }, 1500));
+    
+    loadingTimers.push(setTimeout(() => {
+        setStepState('stepExtract', 'completed');
+        setStepState('stepGrade', 'active');
+    }, 3800));
+}
+
+function setStepState(stepId, state) {
+    const el = document.getElementById(stepId);
+    if (!el) return;
+    
+    if (state === 'active') {
+        el.className = 'loading-step active';
+        el.querySelector('i').className = 'ph ph-circle-notch ph-spin';
+    } else if (state === 'completed') {
+        el.className = 'loading-step completed';
+        el.querySelector('i').className = 'ph ph-check-circle';
+    }
+}
+
+function hideLoadingOverlay() {
+    loadingTimers.forEach(t => clearTimeout(t));
+    loadingTimers = [];
+    document.getElementById('loadingOverlay').classList.remove('show');
 }
 
 // ─── Form Submission ───
@@ -333,50 +553,133 @@ document.getElementById('evaluationForm').addEventListener('submit', function (e
     const rollNumber = document.getElementById('rollNumber').value.trim();
     const className = document.getElementById('className').value.trim();
     const subject = document.getElementById('subjectName').value.trim();
-    const script = document.getElementById('studentScript').value.trim();
-
+    
     const btn = document.getElementById('evaluateBtn');
     const originalHTML = btn.innerHTML;
-    btn.classList.add('loading');
-    btn.innerHTML = '<div class="spinner"></div> Evaluating...';
 
-    fetch('evaluate', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-            name: studentName,
-            roll: rollNumber,
-            className: className,
-            subject: subject,
-            script: script
+    // ─── Mode A: RAG PDF Mode ───
+    if (window.evaluationMode === 'rag') {
+        const apiKey = localStorage.getItem('gemini_api_key');
+        if (!apiKey) {
+            showToast('Gemini API Key is missing. Please configure it in Settings (gear icon).', 'error');
+            openSettings();
+            return;
+        }
+
+        const studentFile = document.getElementById('studentFile').files[0];
+        const referenceFile = document.getElementById('referenceFile').files[0];
+
+        if (!studentFile || !referenceFile) {
+            showToast('Please select both the student script and reference material PDF files.', 'error');
+            return;
+        }
+
+        // Build Multipart Form Data
+        const formData = new FormData();
+        formData.append('name', studentName);
+        formData.append('roll', rollNumber);
+        formData.append('className', className);
+        formData.append('subject', subject);
+        formData.append('studentFile', studentFile);
+        formData.append('referenceFile', referenceFile);
+
+        showLoadingOverlay();
+
+        fetch('evaluate', {
+            method: 'POST',
+            headers: {
+                'X-Gemini-API-Key': apiKey
+            },
+            body: formData
         })
-    })
-    .then(response => {
-        if (!response.ok) throw new Error('Server returned ' + response.status);
-        return response.json();
-    })
-    .then(data => {
-        document.getElementById('emptyState').style.display = 'none';
-        document.getElementById('resultsContent').style.display = 'block';
+        .then(response => {
+            if (!response.ok) {
+                return response.json().then(errData => {
+                    throw new Error(errData.error || 'Server error ' + response.status);
+                }).catch(() => {
+                    throw new Error('Server returned error status ' + response.status);
+                });
+            }
+            return response.json();
+        })
+        .then(data => {
+            setStepState('stepGrade', 'completed');
+            setStepState('stepDb', 'active');
+            
+            setTimeout(() => {
+                setStepState('stepDb', 'completed');
+                setTimeout(() => {
+                    hideLoadingOverlay();
+                    
+                    document.getElementById('emptyState').style.display = 'none';
+                    document.getElementById('resultsContent').style.display = 'block';
 
-        document.getElementById('resName').textContent = data.name;
-        document.getElementById('resRoll').textContent = data.roll;
-        document.getElementById('resMarks').textContent = data.marks + ' / ' + data.total;
-        document.getElementById('resPercentage').textContent = data.percentage + '%';
+                    document.getElementById('resName').textContent = data.name;
+                    document.getElementById('resRoll').textContent = data.roll;
+                    document.getElementById('resMarks').textContent = data.marks + ' / ' + data.total;
+                    document.getElementById('resPercentage').textContent = data.percentage + '%';
 
-        animateScoreRing(data.percentage);
-        displayQuestions(data.questions);
+                    animateScoreRing(data.percentage);
+                    displayQuestions(data.questions);
 
-        showToast('Evaluation saved to database!', 'success');
-    })
-    .catch(err => {
-        console.error(err);
-        showToast('Error connecting to server. Please try again.');
-    })
-    .finally(() => {
-        btn.classList.remove('loading');
-        btn.innerHTML = originalHTML;
-    });
+                    showToast('AI-RAG Evaluation saved to database!', 'success');
+                }, 400);
+            }, 600);
+        })
+        .catch(err => {
+            hideLoadingOverlay();
+            console.error(err);
+            showToast(err.message || 'Error executing AI RAG evaluation. Please verify details.', 'error');
+        });
+    } 
+    // ─── Mode B: Rule-Based Mode ───
+    else {
+        const script = document.getElementById('studentScript').value.trim();
+        
+        btn.classList.add('loading');
+        btn.innerHTML = '<div class="spinner"></div> Evaluating...';
+
+        fetch('evaluate', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                name: studentName,
+                roll: rollNumber,
+                className: className,
+                subject: subject,
+                script: script
+            })
+        })
+        .then(response => {
+            if (!response.ok) throw new Error('Server returned ' + response.status);
+            return response.json();
+        })
+        .then(data => {
+            document.getElementById('emptyState').style.display = 'none';
+            document.getElementById('resultsContent').style.display = 'block';
+
+            document.getElementById('resName').textContent = data.name;
+            document.getElementById('resRoll').textContent = data.roll;
+            document.getElementById('resMarks').textContent = data.marks + ' / ' + data.total;
+            document.getElementById('resPercentage').textContent = data.percentage + '%';
+
+            animateScoreRing(data.percentage);
+            displayQuestions(data.questions);
+
+            showToast('Evaluation saved to database!', 'success');
+        })
+        .catch(err => {
+            console.error(err);
+            showToast('Error connecting to server. Please try again.');
+        })
+        .finally(() => {
+            btn.classList.remove('loading');
+            btn.innerHTML = originalHTML;
+        });
+    }
 });
+
+// Setup drag and drop on page load
+setupDragAndDrop();
