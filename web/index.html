@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartEval - Automated Evaluation System</title>
+    <meta name="description" content="SmartEval - An intelligent automated answer evaluation system for educators and students.">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+<body>
+
+<!-- SVG Gradient Definition for Score Ring -->
+<svg width="0" height="0" style="position:absolute">
+    <defs>
+        <linearGradient id="scoreGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#6366f1" />
+            <stop offset="50%" stop-color="#8b5cf6" />
+            <stop offset="100%" stop-color="#a78bfa" />
+        </linearGradient>
+    </defs>
+</svg>
+
+<div class="app-container">
+
+    <!-- Header -->
+    <header class="header">
+        <div class="logo">
+            <i class="ph-fill ph-exam"></i>
+            SmartEval <span>System</span>
+        </div>
+        <p class="subtitle">Automated Answer Evaluation</p>
+
+        <!-- Navigation Tabs -->
+        <nav class="nav-tabs">
+            <button class="nav-tab active" id="tabEvaluate" onclick="switchTab('evaluate')">
+                <i class="ph ph-pencil-simple-line"></i> Evaluate
+            </button>
+            <button class="nav-tab" id="tabDashboard" onclick="switchTab('dashboard')">
+                <i class="ph ph-chart-pie-slice"></i> Dashboard
+            </button>
+            <button class="nav-tab" id="tabHistory" onclick="switchTab('history')">
+                <i class="ph ph-clock-counter-clockwise"></i> History
+            </button>
+        </nav>
+    </header>
+
+    <!-- Status Bar -->
+    <div class="status-bar">
+        <div class="status-item">
+            <div class="status-dot" id="serverDot"></div>
+            <span id="serverStatus">Server Online</span>
+        </div>
+        <div class="status-item">
+            <i class="ph ph-clock" style="color: #6366f1;"></i>
+            <span id="currentTime"></span>
+        </div>
+        <div class="status-item">
+            <i class="ph ph-lightning" style="color: #f59e0b;"></i>
+            <span>Keyword Evaluation</span>
+        </div>
+    </div>
+
+    <!-- Main Grid -->
+    <main class="main-grid">
+
+        <!-- LEFT PANEL - Input -->
+        <section class="panel">
+            <h2>
+                <i class="ph-fill ph-pencil-simple-line"></i>
+                Enter Details
+            </h2>
+
+            <form id="evaluationForm">
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="studentName">Student Name</label>
+                        <input type="text" id="studentName" placeholder="e.g. Rahul Sharma" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="rollNumber">Roll Number</label>
+                        <input type="text" id="rollNumber" placeholder="e.g. 2024CS101" required>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="className">Class</label>
+                        <input type="text" id="className" placeholder="e.g. B.Tech CSE - 3rd Year" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="subjectName">Subject</label>
+                        <input type="text" id="subjectName" placeholder="e.g. Data Structures" required>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="studentScript">Answer Script</label>
+                    <textarea id="studentScript" rows="8"
+                        placeholder="Q1: Write your answer here...&#10;Q2: Another answer...&#10;Q3: And so on..." required></textarea>
+                </div>
+
+                <button type="submit" id="evaluateBtn">
+                    <i class="ph-bold ph-sparkle"></i>
+                    Evaluate Answers
+                </button>
+
+            </form>
+        </section>
+
+        <!-- RIGHT PANEL - Results -->
+        <section class="panel" id="resultsPanel">
+            <h2>
+                <i class="ph-fill ph-chart-bar"></i>
+                Results
+            </h2>
+
+            <!-- Empty State -->
+            <div class="results-empty" id="emptyState">
+                <i class="ph-duotone ph-clipboard-text"></i>
+                <p>Submit answers to see evaluation results</p>
+            </div>
+
+            <!-- Results Content (hidden initially) -->
+            <div id="resultsContent" style="display: none;">
+
+                <!-- Score Ring -->
+                <div class="score-ring-container">
+                    <div class="score-ring">
+                        <svg viewBox="0 0 120 120">
+                            <circle class="bg" cx="60" cy="60" r="55" />
+                            <circle class="progress" id="scoreCircle" cx="60" cy="60" r="55" />
+                        </svg>
+                        <div class="score-text">
+                            <div class="score-value" id="scoreDisplay">0%</div>
+                            <div class="score-label">Score</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Info Cards -->
+                <div class="result-info">
+                    <div class="result-card">
+                        <div class="label">Student</div>
+                        <div class="value" id="resName">—</div>
+                    </div>
+                    <div class="result-card">
+                        <div class="label">Roll No.</div>
+                        <div class="value" id="resRoll">—</div>
+                    </div>
+                    <div class="result-card highlight">
+                        <div class="label">Marks Obtained</div>
+                        <div class="value" id="resMarks">—</div>
+                    </div>
+                    <div class="result-card highlight">
+                        <div class="label">Percentage</div>
+                        <div class="value" id="resPercentage">—</div>
+                    </div>
+                </div>
+
+                <!-- Questions Breakdown -->
+                <div class="questions-header">
+                    <i class="ph ph-list-checks" style="color: #6366f1;"></i>
+                    Question-wise Breakdown
+                </div>
+                <div id="questionsContainer"></div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <!-- DASHBOARD SECTION -->
+    <section class="dashboard-section" id="dashboardSection" style="display: none;">
+        <!-- Summary Stats -->
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-icon yellow"><i class="ph ph-users"></i></div>
+                <div class="stat-info">
+                    <span class="stat-label">Submissions</span>
+                    <h3 id="statTotalSubmissions">0</h3>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon purple"><i class="ph ph-chart-line"></i></div>
+                <div class="stat-info">
+                    <span class="stat-label">Class Average</span>
+                    <h3 id="statClassAverage">0%</h3>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon green"><i class="ph ph-crown"></i></div>
+                <div class="stat-info">
+                    <span class="stat-label">Highest Score</span>
+                    <h3 id="statHighestScore">0%</h3>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon red"><i class="ph ph-trend-down"></i></div>
+                <div class="stat-info">
+                    <span class="stat-label">Lowest Score</span>
+                    <h3 id="statLowestScore">0%</h3>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter Row -->
+        <div class="panel filter-row">
+            <div class="form-group" style="margin-bottom: 0; width: 100%; max-width: 300px;">
+                <label for="dashboardSubjectFilter">Filter Analytics by Subject</label>
+                <select id="dashboardSubjectFilter" onchange="renderDashboard()" style="width: 100%; background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px; color: var(--text-primary); font-family: inherit; font-size: 0.88rem; outline: none; margin-top: 8px;">
+                    <option value="ALL">All Subjects</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="chart-and-list-grid">
+            <!-- Grade Distribution -->
+            <div class="panel">
+                <h2><i class="ph ph-chart-bar" style="color: #8b5cf6;"></i> Grade Distribution</h2>
+                <div class="bar-chart-container">
+                    <div class="chart-bar-group">
+                        <span class="bar-label">Excellent (&ge;80%)</span>
+                        <div class="bar-wrapper">
+                            <div class="bar-fill excellent" id="barExcellent" style="width: 0%"></div>
+                        </div>
+                        <span class="bar-value" id="valExcellent">0</span>
+                    </div>
+                    <div class="chart-bar-group">
+                        <span class="bar-label">Good (60-79%)</span>
+                        <div class="bar-wrapper">
+                            <div class="bar-fill good" id="barGood" style="width: 0%"></div>
+                        </div>
+                        <span class="bar-value" id="valGood">0</span>
+                    </div>
+                    <div class="chart-bar-group">
+                        <span class="bar-label">Average (40-59%)</span>
+                        <div class="bar-wrapper">
+                            <div class="bar-fill average" id="barAverage" style="width: 0%"></div>
+                        </div>
+                        <span class="bar-value" id="valAverage">0</span>
+                    </div>
+                    <div class="chart-bar-group">
+                        <span class="bar-label">Poor (&lt;40%)</span>
+                        <div class="bar-wrapper">
+                            <div class="bar-fill poor" id="barPoor" style="width: 0%"></div>
+                        </div>
+                        <span class="bar-value" id="valPoor">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Top Performers -->
+            <div class="panel">
+                <h2><i class="ph ph-medal" style="color: #f59e0b;"></i> Top Performers</h2>
+                <div class="top-list" id="topPerformersList">
+                    <div class="empty-list">No data available</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- HISTORY SECTION -->
+    <section class="history-section" id="historySection" style="display: none;">
+        <div class="panel">
+            <h2>
+                <i class="ph-fill ph-clock-counter-clockwise"></i>
+                Evaluation History
+                <button class="refresh-btn" onclick="loadHistory()">
+                    <i class="ph ph-arrow-clockwise"></i>
+                </button>
+            </h2>
+
+            <div class="history-filters">
+                <input type="text" id="historySearchInput" placeholder="Search by student name or roll..." oninput="filterHistoryTable()">
+                <select id="historySubjectFilter" onchange="filterHistoryTable()">
+                    <option value="ALL">All Subjects</option>
+                </select>
+            </div>
+
+            <div id="historyEmpty" class="results-empty">
+                <i class="ph-duotone ph-database"></i>
+                <p>No evaluations yet</p>
+            </div>
+            <div id="historyTable" style="display: none;">
+                <table class="history-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Student</th>
+                            <th>Roll No.</th>
+                            <th>Subject</th>
+                            <th>Marks</th>
+                            <th>%</th>
+                            <th>Date</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast">
+    <i class="ph-bold ph-warning-circle"></i>
+    <span id="toastMsg">Error</span>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
